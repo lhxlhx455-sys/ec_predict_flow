@@ -126,8 +126,9 @@ def main():
             try:market[s]=f.result()
             except Exception as e:print("market data error",s,str(e))
     settle(c,market,now); created=0
-    for sym,one in market.items():
-        if len(one)<70:continue
+    for sym in symbols:
+        one=market.get(sym)
+        if one is None or len(one)<70:continue
         for h in HORIZONS:
             bars=one if h==1 else aggregate(one,h)
             if len(bars)<60:continue
