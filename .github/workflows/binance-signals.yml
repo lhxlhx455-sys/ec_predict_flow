@@ -30,7 +30,7 @@ jobs:
       - name: Run scanner
         env:
           TOP_N: "60"
-          MIN_SCORE: "3.0"
+          MIN_SCORE: "2.0"
           QUOTE_ASSETS: "USDT"
         run: python binance_signal_bot/bot.py
       - name: Commit signal history
