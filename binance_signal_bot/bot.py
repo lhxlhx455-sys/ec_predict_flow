@@ -7,7 +7,7 @@ BASE=os.getenv("BINANCE_BASE_URL","https://data-api.binance.vision")
 DB=os.getenv("DB_PATH","binance_signal_bot/signals.sqlite3")
 TOP_N=int(os.getenv("TOP_N","60")); MIN_SCORE=float(os.getenv("MIN_SCORE","3.0"))
 QUOTE_ASSETS=set(os.getenv("QUOTE_ASSETS","USDT").split(","))
-HORIZONS=(1,3,5)
+HORIZONS=(5,)
 
 def api(path,params=None):
     url=BASE+path+(("?"+urllib.parse.urlencode(params)) if params else "")
