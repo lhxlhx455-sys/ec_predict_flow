@@ -38,7 +38,7 @@ def rsi(a,n=14):
     return 100.0 if loss==0 else 100-100/(1+gain/loss)
 
 def candles(symbol):
-    raw=api("/api/v3/klines",{"symbol":symbol,"interval":"1m","limit":180})
+    raw=api("/api/v3/klines",{"symbol":symbol,"interval":"1m","limit":1000})
     now=int(time.time()*1000)
     return [{"t":int(x[0]),"o":float(x[1]),"h":float(x[2]),"l":float(x[3]),"c":float(x[4]),"v":float(x[5]),"ct":int(x[6])} for x in raw if int(x[6])<now]
 
