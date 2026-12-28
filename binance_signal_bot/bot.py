@@ -50,32 +50,86 @@ def aggregate(rows,m):
         b["h"]=max(b["h"],x["h"]); b["l"]=min(b["l"],x["l"]); b["c"]=x["c"]; b["v"]+=x["v"]; b["n"]+=1
     return [b for b in sorted(groups.values(),key=lambda z:z["t"]) if b["n"]==m]
 
-def evaluate(rows):
-    a=[x["c"] for x in rows]
-    if len(a)<60:return None
-    last=a[-1]; e9=ema(a,9); e21=ema(a,21); e50=ema(a,50); rv=rsi(a)
-    macd=ema(a,12)-ema(a,26)
-    macd_hist=macd-(ema([ema(a[:i+1],12)-ema(a[:i+1],26) for i in range(25,len(a))],9) or 0)
-    mom=(last/a[-2]-1)*10000 if a[-2] else 0
+def adx(rows, n=14):
+    if len(rows) < n * 2 + 1:
+        return None
+    trs=[]; plus=[]; minus=[]
+    for prev, cur in zip(rows[-(n*2+1):-1], rows[-(n*2):]):
+        up=cur["h"]-prev["h"]; down=prev["l"]-cur["l"]
+        plus.append(up if up>down and up>0 else 0.0)
+        minus.append(down if down>up and down>0 else 0.0)
+        trs.append(max(cur["h"]-cur["l"],abs(cur["h"]-prev["c"]),abs(cur["l"]-prev["c"])))
+    dx=[]
+    for i in range(n, len(trs)+1):
+        tr=sum(trs[i-n:i])
+        if not tr: continue
+        p=100*sum(plus[i-n:i])/tr; m=100*sum(minus[i-n:i])/tr
+        dx.append(100*abs(p-m)/(p+m) if p+m else 0.0)
+    return sum(dx[-n:])/len(dx[-n:]) if dx else None
+
+def evaluate(rows, higher_rows=None):
+    if len(rows)<80 or higher_rows is None or len(higher_rows)<55:
+        return None
+    closes=[x["c"] for x in rows]
+    last=closes[-1]; e9=ema(closes,9); e21=ema(closes,21); e50=ema(closes,50)
+    rv=rsi(closes); macd=ema(closes,12)-ema(closes,26)
+    macd_series=[ema(closes[:i+1],12)-ema(closes[:i+1],26) for i in range(25,len(closes))]
+    signal=ema(macd_series,9); hist=macd-(signal or 0)
+    mom=(last/closes[-2]-1)*10000 if closes[-2] else 0
     vavg=sum(x["v"] for x in rows[-21:-1])/20
-    vr=rows[-1]["v"]/vavg if vavg else 1
+    vr=rows[-1]["v"]/vavg if vavg else 0
+    strength_adx=adx(rows)
+    hi=[x["c"] for x in higher_rows]
+    he9=ema(hi,9); he21=ema(hi,21); he50=ema(hi,50)
+    if None in (e9,e21,e50,rv,he9,he21,he50,strength_adx):
+        return None
+    # Require the 15m trend to agree with the 5m trend; do not trade against it.
+    up_trend=e9>e21>e50 and he9>he21>he50
+    down_trend=e9<e21<e50 and he9<he21<he50
+    if not (up_trend or down_trend):
+        return None
+    # Avoid sideways markets and unusually weak directional movement.
+    if strength_adx < 18:
+        return None
+    # Reject near-flat candles / low participation.
+    if vr < 0.75:
+        return None
     up=down=0.0; why=[]
-    if e9>e21:up+=1;why.append("EMA9>EMA21")
-    else:down+=1;why.append("EMA9<EMA21")
-    if last>e50:up+=1;why.append("price>EMA50")
-    else:down+=1;why.append("price<EMA50")
-    if 52<=rv<=70:up+=1;why.append("RSI bullish")
-    elif 30<=rv<=48:down+=1;why.append("RSI bearish")
-    if macd_hist>0:up+=1;why.append("MACD positive")
-    else:down+=1;why.append("MACD negative")
-    if mom>2:up+=.75
-    elif mom< -2:down+=.75
-    if vr>1.15:
-        if last>a[-2]:up+=.5
-        elif last<a[-2]:down+=.5
+    if up_trend:
+        up+=2.0; why.append("5m+15m趋势同向")
+    else:
+        down+=2.0; why.append("5m+15m趋势同向")
+    if (up_trend and last>e50) or (down_trend and last<e50):
+        (up if up_trend else down)
+        if up_trend: up+=1.0
+        else: down+=1.0
+        why.append("价格位于EMA50趋势侧")
+    if (up_trend and hist>0) or (down_trend and hist<0):
+        if up_trend: up+=1.0
+        else: down+=1.0
+        why.append("MACD动能确认")
+    # RSI must support trend without being at an extreme.
+    if up_trend and 50<=rv<=68:
+        up+=1.0; why.append("RSI多头健康区")
+    elif down_trend and 32<=rv<=50:
+        down+=1.0; why.append("RSI空头健康区")
+    else:
+        return None
+    if (up_trend and mom>0) or (down_trend and mom<0):
+        if up_trend: up+=0.5
+        else: down+=0.5
+        why.append("短线动量同向")
+    if vr>=1.0:
+        if up_trend: up+=0.5
+        else: down+=0.5
+        why.append("成交量确认")
+    if strength_adx>=25:
+        if up_trend: up+=0.5
+        else: down+=0.5
+        why.append("ADX趋势强")
     direction="UP" if up>down else "DOWN"
-    strength=max(up,down)
-    return direction,strength, "; ".join(why),last
+    score=max(up,down)
+    return direction,score,"; ".join(why)+("; ADX=%.1f VOL=%.2fx RSI=%.1f"%(strength_adx,vr,rv)),last
 
 def exact_expiry_candle(symbol,expiry):
     # expiry_ms stores the expected 1m candle close timestamp, not its open time.
@@ -131,8 +185,9 @@ def main():
         if one is None or len(one)<70:continue
         for h in HORIZONS:
             bars=one if h==1 else aggregate(one,h)
-            if len(bars)<60:continue
-            result=evaluate(bars)
+            higher_bars=aggregate(one,15)
+            if len(bars)<80 or len(higher_bars)<55:continue
+            result=evaluate(bars,higher_bars)
             if not result:continue
             direction,strength,reasons,price=result
             if strength<MIN_SCORE:continue
