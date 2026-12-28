@@ -1,0 +1,42 @@
+name: Binance Spot Signals
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: binance-spot-signals
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run scanner
+        env:
+          TOP_N: "60"
+          MIN_SCORE: "3.0"
+          QUOTE_ASSETS: "USDT"
+        run: python binance_signal_bot/bot.py
+      - name: Commit signal history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add binance_signal_bot/signals.sqlite3
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update Binance signal history"
+            git push
+          else
+            echo "No database changes"
+          fi
