@@ -136,12 +136,22 @@ def main():
             if not result:continue
             direction,strength,reasons,price=result
             if strength<MIN_SCORE:continue
-            latest=bars[-1]; expiry=latest["ct"]+h*60000
+            # Use the actual open of the currently active 5-minute contract window.
+            # The scheduled runner must arrive promptly; otherwise skip a stale entry.
+            active_raw=api("/api/v3/klines",{"symbol":sym,"interval":"5m","limit":1})
+            if not active_raw:
+                print("SKIP %s: active 5m candle unavailable"%sym); continue
+            active=active_raw[-1]
+            contract_open=int(active[0]); contract_expiry=int(active[6])
+            entry_price=float(active[1])
+            age_ms=int(time.time()*1000)-contract_open
+            if age_ms<0 or age_ms>90000:
+                print("SKIP %s: scheduled run arrived %ds after 5m window open"%(sym,max(0,age_ms//1000))); continue
             try:
                 c.execute("INSERT INTO signals(symbol,horizon,candle_time,entry_price,direction,score,reasons,expiry_ms) VALUES(?,?,?,?,?,?,?,?)",
-                  (sym,h,latest["t"],price,direction,strength,reasons,expiry))
+                  (sym,h,contract_open,entry_price,direction,strength,reasons,contract_expiry))
                 created+=1
-                print("SIGNAL %s %dm %s entry=%s score=%.2f"%(sym,h,direction,price,strength))
+                print("SIGNAL %s %dm %s entry=%s score=%.2f age=%ds expiry=%d"%(sym,h,direction,entry_price,strength,age_ms//1000,contract_expiry))
             except sqlite3.IntegrityError:pass
     c.commit();print("New signals:",created)
     for h in HORIZONS:
