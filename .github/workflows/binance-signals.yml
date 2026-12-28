@@ -40,7 +40,19 @@ jobs:
           git add binance_signal_bot/signals.sqlite3
           if ! git diff --cached --quiet; then
             git commit -m "chore: update Binance signal history"
-            git push
+            # Rebase onto the newest main before pushing so a concurrent repository
+            # update cannot discard this run's SQLite settlement history.
+            for attempt in 1 2 3; do
+              git fetch origin main
+              git rebase origin/main
+              if git push origin HEAD:main; then
+                exit 0
+              fi
+              echo "Push attempt $attempt failed; retrying after fetch/rebase"
+              sleep 2
+            done
+            echo "Could not push signal history after 3 attempts"
+            exit 1
           else
             echo "No database changes"
           fi
