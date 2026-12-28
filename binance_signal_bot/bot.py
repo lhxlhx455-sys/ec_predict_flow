@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 BASE=os.getenv("BINANCE_BASE_URL","https://data-api.binance.vision")
 DB=os.getenv("DB_PATH","binance_signal_bot/signals.sqlite3")
-TOP_N=int(os.getenv("TOP_N","60")); MIN_SCORE=float(os.getenv("MIN_SCORE","3.0"))
+TOP_N=int(os.getenv("TOP_N","60")); MIN_SCORE=float(os.getenv("MIN_SCORE","4.5"))
 QUOTE_ASSETS=set(os.getenv("QUOTE_ASSETS","USDT").split(","))
 HORIZONS=(5,)
 
