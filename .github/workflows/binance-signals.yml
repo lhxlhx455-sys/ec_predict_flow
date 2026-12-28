@@ -6,7 +6,7 @@ on:
       - "binance_signal_bot/**"
       - ".github/workflows/binance-signals.yml"
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "1-59/5 * * * *"
   workflow_dispatch:
 
 permissions:
