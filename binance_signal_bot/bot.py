@@ -77,19 +77,38 @@ def evaluate(rows):
     strength=max(up,down)
     return direction,strength, "; ".join(why),last
 
+def exact_expiry_candle(symbol,expiry):
+    # expiry_ms stores the expected 1m candle close timestamp, not its open time.
+    open_time=expiry-59999
+    raw=api("/api/v3/klines",{"symbol":symbol,"interval":"1m","startTime":open_time,"endTime":open_time,"limit":1})
+    if not raw or int(raw[0][6])!=expiry:return None
+    x=raw[0]
+    return {"t":int(x[0]),"o":float(x[1]),"h":float(x[2]),"l":float(x[3]),"c":float(x[4]),"v":float(x[5]),"ct":int(x[6])}
+
 def settle(c,market,now):
-    pending=c.execute("SELECT id,symbol,expiry_ms,entry_price,direction FROM signals WHERE outcome IS NULL AND expiry_ms<=?",(now,)).fetchall()
+    pending=c.execute("SELECT id,symbol,expiry_ms,entry_price,direction FROM signals WHERE outcome IS NULL AND expiry_ms<=? ORDER BY expiry_ms,id",(now,)).fetchall()
+    settled=0; waiting=0
     for sid,sym,expiry,entry,direction in pending:
         data=market.get(sym)
         if data is None:
             try:data=candles(sym);market[sym]=data
-            except Exception as e:print("settlement fetch failed",sym,str(e));continue
-        bar=next((x for x in data if x["ct"]>=expiry),None)
-        if bar is None:continue
+            except Exception as e:
+                print("settlement fetch failed",sym,str(e));waiting+=1;continue
+        # Never substitute a later candle: that would distort the event-contract result.
+        bar=next((x for x in data if x["ct"]==expiry),None)
+        if bar is None:
+            try:bar=exact_expiry_candle(sym,expiry)
+            except Exception as e:
+                print("exact settlement fetch failed",sym,expiry,str(e));bar=None
+        if bar is None:
+            print("SETTLEMENT WAIT %s expiry=%d: exact 1m close unavailable"%(sym,expiry))
+            waiting+=1;continue
         exitp=bar["c"]
         outcome="WIN" if ((direction=="UP" and exitp>entry) or (direction=="DOWN" and exitp<entry)) else ("LOSS" if exitp!=entry else "FLAT")
-        c.execute("UPDATE signals SET exit_price=?,outcome=?,settled_ms=? WHERE id=?",(exitp,outcome,now,sid))
+        c.execute("UPDATE signals SET exit_price=?,outcome=?,settled_ms=? WHERE id=? AND outcome IS NULL",(exitp,outcome,now,sid))
+        if c.execute("SELECT changes()").fetchone()[0]:settled+=1
     c.commit()
+    print("SETTLEMENT settled_now=%d waiting_exact_price=%d pending_due=%d"%(settled,waiting,len(pending)))
 
 def main():
     c=connect(); now=int(time.time()*1000)
@@ -125,9 +144,13 @@ def main():
             except sqlite3.IntegrityError:pass
     c.commit();print("New signals:",created)
     for h in HORIZONS:
-        total,wins,losses,flats=c.execute("SELECT COUNT(*),SUM(outcome='WIN'),SUM(outcome='LOSS'),SUM(outcome='FLAT') FROM signals WHERE horizon=? AND outcome IS NOT NULL",(h,)).fetchone()
-        decided=(wins or 0)+(losses or 0); rate=(wins or 0)/decided*100 if decided else 0
-        print("STATS %dm settled=%d wins=%d losses=%d flats=%d win_rate=%.2f%%"%(h,total or 0,wins or 0,losses or 0,flats or 0,rate))
+        total,wins,losses,flats,pending=c.execute("""SELECT
+          SUM(outcome IS NOT NULL),SUM(outcome='WIN'),SUM(outcome='LOSS'),
+          SUM(outcome='FLAT'),SUM(outcome IS NULL) FROM signals WHERE horizon=?""",(h,)).fetchone()
+        total=total or 0; wins=wins or 0; losses=losses or 0; flats=flats or 0; pending=pending or 0
+        decided=wins+losses
+        rate=("%.2f%%"%(wins/decided*100)) if decided else "N/A"
+        print("STATS %dm settled=%d wins=%d losses=%d flats=%d decisive=%d pending=%d win_rate=%s"%(h,total,wins,losses,flats,decided,pending,rate))
     c.close()
 
 if __name__=="__main__":main()
