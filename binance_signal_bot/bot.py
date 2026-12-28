@@ -116,8 +116,8 @@ def main():
     allowed={s["symbol"] for s in info["symbols"] if s.get("status")=="TRADING" and s.get("isSpotTradingAllowed",True) and s.get("quoteAsset") in QUOTE_ASSETS}
     tickers=api("/api/v3/ticker/24hr")
     ranked=sorted((x for x in tickers if x["symbol"] in allowed),key=lambda x:float(x.get("quoteVolume",0)),reverse=True)
-    symbols=[x["symbol"] for x in ranked[:TOP_N]]
-    print("Scanning %d of %d active spot symbols; quote=%s"%(len(symbols),len(allowed),",".join(sorted(QUOTE_ASSETS))))
+    symbols=[s for s in ("BTCUSDT","ETHUSDT") if s in allowed]
+    print("Scanning selected symbols only: %s"%(",".join(symbols)))
     market={}
     with ThreadPoolExecutor(max_workers=8) as pool:
         jobs={pool.submit(candles,s):s for s in symbols}
@@ -146,7 +146,7 @@ def main():
     for h in HORIZONS:
         total,wins,losses,flats,pending=c.execute("""SELECT
           SUM(outcome IS NOT NULL),SUM(outcome='WIN'),SUM(outcome='LOSS'),
-          SUM(outcome='FLAT'),SUM(outcome IS NULL) FROM signals WHERE horizon=?""",(h,)).fetchone()
+          SUM(outcome='FLAT'),SUM(outcome IS NULL) FROM signals WHERE horizon=? AND symbol IN ('BTCUSDT','ETHUSDT')""",(h,)).fetchone()
         total=total or 0; wins=wins or 0; losses=losses or 0; flats=flats or 0; pending=pending or 0
         decided=wins+losses
         rate=("%.2f%%"%(wins/decided*100)) if decided else "N/A"
