@@ -27,10 +27,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check Python syntax
+        run: python -m py_compile binance_signal_bot/bot.py
       - name: Run scanner
         env:
           TOP_N: "60"
-          MIN_SCORE: "2.0"
+          MIN_SCORE: "4.5"
           QUOTE_ASSETS: "USDT"
         run: python binance_signal_bot/bot.py
       - name: Commit signal history
